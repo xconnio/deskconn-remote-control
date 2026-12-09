@@ -147,24 +147,25 @@ func (r *RemoteControl) Register(session *xconn.Session) error {
 	if err := r.enc.Register(session, ProcedureKeyExchange); err != nil {
 		return err
 	}
-	if resp := session.Subscribe(appkit.TopicCapabilitiesChanged, r.handleCapabilitiesChanged).Execute(); resp.Err != nil {
+	if resp := session.Subscribe(appkit.TopicCapabilitiesChanged, r.handleCapabilitiesChanged).Send(); resp.Err != nil {
 		return resp.Err
 	}
 	payload, err := json.Marshal(r.apps())
 	if err != nil {
 		return err
 	}
-	if resp := session.Call(appkit.ProcedureAppRegister).Args(payload).Execute(); resp.Err != nil {
+	if resp := session.Call(appkit.ProcedureAppRegister).Args(payload).Send(); resp.Err != nil {
 		return resp.Err
 	}
-	resp := session.Call(appkit.ProcedureCapabilitiesList).Execute()
-	if resp.Err != nil {
-		return resp.Err
+	keys, err := appkit.ClientKeyExchange(session, appkit.ProcedureKeyExchange)
+	if err != nil {
+		return err
 	}
-	if len(resp.Args) == 0 {
-		return errors.New("deskconnd returned no apps list")
+	list, err := appkit.EncryptedCall(session, appkit.ProcedureCapabilitiesList, nil, keys)
+	if err != nil {
+		return err
 	}
-	return r.subscribe(resp.Args[0])
+	return r.subscribe(json.RawMessage(list))
 }
 
 func (r *RemoteControl) handleCapabilitiesChanged(event *xconn.Event) {
@@ -208,7 +209,7 @@ func (r *RemoteControl) subscribe(list any) error {
 			if _, ok := r.regs[uri]; ok {
 				continue
 			}
-			resp := r.session.Register(uri, r.enc.Encrypted(h)).Invoke(protocol.InvokeLast).Execute()
+			resp := r.session.Register(uri, r.enc.Encrypted(h)).Invoke(protocol.InvokeLast).Send()
 			if resp.Err != nil {
 				return resp.Err
 			}

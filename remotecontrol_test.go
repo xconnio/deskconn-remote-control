@@ -45,11 +45,13 @@ func setupRouterAndConnectSessions(t *testing.T, n int) []*xconn.Session {
 				app["enabled"] = true
 			}
 			return xconn.NewResult()
-		}).Execute().Err)
+		}).Send().Err)
+	enc := appkit.NewEncryption()
+	require.NoError(t, enc.Register(deskconnd, appkit.ProcedureKeyExchange))
 	require.NoError(t, deskconnd.Register(appkit.ProcedureCapabilitiesList,
-		func(_ context.Context, _ *xconn.Invocation) *xconn.Result {
-			return xconn.NewResult(apps)
-		}).Execute().Err)
+		enc.Encrypted(func(context.Context, []byte) (any, error) {
+			return apps, nil
+		})).Send().Err)
 	return sessions
 }
 
@@ -139,7 +141,7 @@ func TestRequiresKeyExchange(t *testing.T) {
 	r := remotecontrol.New(nil, nil, nil, false)
 	require.NoError(t, r.Register(callee))
 
-	resp := caller.Call(remotecontrol.ProcedurePrinterList).Execute()
+	resp := caller.Call(remotecontrol.ProcedurePrinterList).Send()
 	require.ErrorContains(t, resp.Err, "call key exchange first")
 
 	// Keys from another caller's exchange don't count.
@@ -157,7 +159,7 @@ func TestFollowsEnabledApps(t *testing.T) {
 
 	setPrinter := func(enabled bool) {
 		apps := []map[string]any{{"id": "printer", "enabled": enabled}}
-		require.NoError(t, deskconnd.Publish(appkit.TopicCapabilitiesChanged).Args(apps).Execute().Err)
+		require.NoError(t, deskconnd.Publish(appkit.TopicCapabilitiesChanged).Args(apps).Send().Err)
 	}
 	listPrinters := func() error {
 		_, err := call(t, caller, remotecontrol.ProcedurePrinterList, nil)
